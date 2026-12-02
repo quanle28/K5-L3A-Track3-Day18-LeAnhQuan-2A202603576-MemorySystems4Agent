@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 import json
+import math
 import re
 
 from vi_text import normalize_text, split_sentences
@@ -18,6 +19,38 @@ PROFILE_FIELDS = {
 def estimate_tokens(text: str) -> int:
     """Shared deterministic character estimate; not an actual model tokenizer."""
     return (len(text.strip()) + 3) // 4
+
+
+@dataclass(frozen=True)
+class ProfileCandidate:
+    value: str
+    confidence: float
+
+
+@dataclass(frozen=True)
+class MemoryDecayPolicy:
+    """Opt-in forgetting measured in this user's turns, not wall-clock time."""
+    half_life_turns: int | None = None
+    min_strength: float = 0.3
+    protected_fields: tuple[str, ...] = ('name',)
+
+    def __post_init__(self) -> None:
+        if self.half_life_turns is not None and (
+                type(self.half_life_turns) is not int or self.half_life_turns < 1):
+            raise ValueError('half_life_turns must be a positive integer or None')
+        if not math.isfinite(self.min_strength) or not 0 < self.min_strength <= 1:
+            raise ValueError('min_strength must be in (0, 1]')
+        if not set(self.protected_fields).issubset(PROFILE_FIELDS):
+            raise ValueError('Unknown protected profile field')
+
+    def strength(self, confidence: float, idle_turns: int) -> float:
+        if self.half_life_turns is None:
+            return confidence
+        return confidence * 2 ** (-max(0, idle_turns) / self.half_life_turns)
+
+    def as_dict(self) -> dict:
+        return {'half_life_turns': self.half_life_turns, 'min_strength': self.min_strength,
+                'protected_fields': list(self.protected_fields)}
 
 
 @dataclass
@@ -69,6 +102,47 @@ class UserProfileStore:
             self.write_text(user_id, '# User profile\n' + serialize_facts(facts)
                             + ('\n' + '\n'.join(notes) if notes else ''))
 
+    def apply_turn(self, user_id: str, updates: dict[str, ProfileCandidate],
+                   policy_override: MemoryDecayPolicy | None = None) -> list[str]:
+        """Confirm accepted facts, then expire idle ones. Persist the logical clock.
+
+        Reads/questions never confirm a fact. Disabling decay pauses its clock.
+        A stored policy survives an agent restart. Legacy profiles bootstrap at
+        the current turn when decay is first enabled; default core has no metadata.
+        """
+        text = self.read_text(user_id)
+        metadata = {}
+        for line in text.splitlines():
+            if line.startswith('- memory:'):
+                metadata = json.loads(line[len('- memory:'):])
+        if policy_override is None and not metadata:
+            self.update_facts(user_id, {key: item.value for key, item in updates.items()})
+            return []
+        policy = policy_override or MemoryDecayPolicy(**metadata['policy'])
+        tick = metadata.get('tick', 0) + (policy.half_life_turns is not None)
+        facts = parse_facts(text)
+        records = {key: value for key, value in metadata.get('facts', {}).items() if key in facts}
+        for key in facts:
+            records.setdefault(key, {'confirmed': tick, 'confidence': 0.95})
+        for key, item in updates.items():
+            facts[key] = item.value
+            records[key] = {'confirmed': tick, 'confidence': item.confidence}
+        expired = []
+        if policy.half_life_turns is not None:
+            for key, record in list(records.items()):
+                if key not in policy.protected_fields and policy.strength(
+                        record['confidence'], tick - record['confirmed']) < policy.min_strength:
+                    expired.append(key)
+                    del facts[key]
+                    del records[key]
+        notes = [line for line in text.splitlines()
+                 if not line.startswith(('- fact:', '- memory:')) and line != '# User profile']
+        metadata = {'tick': tick, 'policy': policy.as_dict(), 'facts': records}
+        self.write_text(user_id, '# User profile\n' + serialize_facts(facts)
+                        + '\n- memory:' + json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+                        + ('\n' + '\n'.join(notes) if notes else ''))
+        return sorted(expired)
+
 
 def serialize_facts(facts: dict[str, str]) -> str:
     return '\n'.join('- fact:' + json.dumps([key, value], ensure_ascii=False)
@@ -88,7 +162,7 @@ def parse_facts(text: str) -> dict[str, str]:
     return facts
 
 
-def extract_profile_updates(message: str) -> dict[str, str]:
+def _extract_profile_assertions(message: str) -> dict[str, str]:
     """Extract first-person assertions; ignore questions, negation and hypotheses.
 
     Later positive clauses replace older values. Rules never read expected answers.
@@ -149,6 +223,30 @@ def extract_profile_updates(message: str) -> dict[str, str]:
             if style:
                 facts['response_style'] = ', '.join(style)
     return facts
+
+
+def extract_profile_candidates(message: str) -> dict[str, ProfileCandidate]:
+    """Rule-based confidence, not calibrated probability: direct=.95, hedged=.45.
+
+    Scoring is local to a sentence so one tentative claim does not weaken an
+    unrelated certain claim. Questions/negations still yield no candidates.
+    """
+    candidates = {}
+    for sentence in split_sentences(message):
+        tentative = re.search(r'\b(?:có lẽ|hình như|chắc là|có vẻ|tạm đoán)\b', sentence, re.I)
+        confidence = 0.45 if tentative else 0.95
+        for key, value in _extract_profile_assertions(sentence).items():
+            # Within one message, a later guess must not erase a clear assertion.
+            # Among equally reliable assertions, the latest correction wins.
+            if key not in candidates or confidence >= candidates[key].confidence:
+                candidates[key] = ProfileCandidate(value, confidence)
+    return candidates
+
+
+def extract_profile_updates(message: str) -> dict[str, str]:
+    """Required interface: confidently asserted facts at the default .7 threshold."""
+    return {key: item.value for key, item in extract_profile_candidates(message).items()
+            if item.confidence >= 0.7}
 
 
 def summarize_messages(messages: list[dict[str, str]], max_items: int = 6) -> str:

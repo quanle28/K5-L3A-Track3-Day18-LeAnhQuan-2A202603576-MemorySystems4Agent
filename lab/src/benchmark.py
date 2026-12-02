@@ -110,5 +110,62 @@ def main() -> None:
             print()
 
 
+def run_bonus_experiments() -> None:
+    """Synthetic before/after controls; no answer is passed into an agent."""
+    with TemporaryDirectory(prefix='memory-bonus-') as temporary:
+        import os
+        previous = os.environ.get('LAB_STATE_DIR')
+        try:
+            os.environ['LAB_STATE_DIR'] = str(Path(temporary) / 'config')
+            config = load_config(Path(__file__).resolve().parents[2])
+        finally:
+            if previous is None:
+                os.environ.pop('LAB_STATE_DIR', None)
+            else:
+                os.environ['LAB_STATE_DIR'] = previous
+        print('B1 confidence controls: heuristic scores, not calibrated probabilities')
+        print('| Case | Threshold | Accepted fields | Fresh-thread location recall | Profile bytes |')
+        print('| --- | --- | --- | --- | --- |')
+        for label, threshold, declaration in [
+            ('tentative / strict', 0.7, 'Có lẽ tôi sống ở Long An.'),
+            ('tentative / permissive', 0.4, 'Có lẽ tôi sống ở Long An.'),
+            ('direct / strict', 0.7, 'Tôi sống ở Long An.'),
+        ]:
+            cfg = replace(config, state_dir=Path(temporary) / label.replace(' / ', '-'),
+                          live_mode=False, confidence_threshold=threshold)
+            agent = AdvancedAgent(cfg, force_offline=True)
+            learned = agent.reply('u', 'learn', declaration)
+            answer = agent.reply('u', 'fresh', 'Nơi ở của tôi là gì?')['response']
+            print(f"| {label} | {threshold} | {','.join(learned['accepted_profile_fields']) or 'none'}"
+                  f" | {recall_points(answer, ['Long An']):.1f} | {agent.memory_file_size('u')} |")
+        print()
+        print('B2 decay controls: per-user turns; half-life=2; cutoff=.3; protected=name')
+        print('| Case | Early location recall (turn 2) | Late location recall (turn 5) | Identity recall | Expired fields |')
+        print('| --- | --- | --- | --- | --- |')
+        for label, enabled, refresh in [('disabled', False, False),
+                                        ('idle / enabled', True, False),
+                                        ('reconfirmed / enabled', True, True)]:
+            cfg = replace(config, state_dir=Path(temporary) / label.replace(' / ', '-'), live_mode=False)
+            agent = AdvancedAgent(cfg, force_offline=True)
+            if enabled:
+                agent.configure_memory_decay(2, 0.3)
+            agent.reply('u', 'learn', 'Tôi tên là Bảo Trâm. Tôi sống ở Long An.')
+            early = agent.reply('u', 'early', 'Nơi ở của tôi là gì?')['response']
+            agent.reply('u', 'idle', 'Xin chào')
+            agent.reply('u', 'idle', 'Tôi vẫn sống ở Long An.' if refresh else 'Xin chào')
+            late = agent.reply('u', 'late', 'Tên và nơi ở của tôi là gì?')
+            print(f"| {label} | {recall_points(early, ['Long An']):.1f}"
+                  f" | {recall_points(late['response'], ['Long An']):.1f}"
+                  f" | {recall_points(late['response'], ['Bảo Trâm']):.1f}"
+                  f" | {','.join(late['expired_profile_fields']) or 'none'} |")
+
+
 if __name__ == '__main__':
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description='Offline memory lab benchmarks')
+    parser.add_argument('--bonus', action='store_true', help='Run confidence/decay controls')
+    arguments = parser.parse_args()
+    if arguments.bonus:
+        run_bonus_experiments()
+    else:
+        main()
