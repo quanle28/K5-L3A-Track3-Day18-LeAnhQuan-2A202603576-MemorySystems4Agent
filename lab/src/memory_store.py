@@ -2,124 +2,223 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import json
+import re
 
-# Schema gợi ý (CHO SẴN): các field mà câu hỏi recall trong `lab/raw-data/` cần tới.
-# Không bắt buộc lưu đúng dạng key-value này (lưu câu khẳng định nguyên văn rồi truy xuất
-# theo từ khoá cũng được); tách fact thành field có cấu trúc là hướng bonus "Entity extraction".
+from vi_text import normalize_text, split_sentences
+
 PROFILE_FIELDS = {
-    "name": "Tên",
-    "location": "Nơi ở hiện tại",
-    "profession": "Nghề nghiệp hiện tại",
-    "response_style": "Style trả lời mong muốn",
-    "interests": "Mối quan tâm kỹ thuật",
-    "favorite_drink": "Đồ uống yêu thích",
-    "favorite_food": "Món ăn yêu thích",
-    "pet": "Thú cưng",
+    'name': 'Tên', 'location': 'Nơi ở hiện tại',
+    'profession': 'Nghề nghiệp hiện tại', 'response_style': 'Style trả lời mong muốn',
+    'interests': 'Mối quan tâm kỹ thuật', 'favorite_drink': 'Đồ uống yêu thích',
+    'favorite_food': 'Món ăn yêu thích', 'pet': 'Thú cưng',
 }
 
 
 def estimate_tokens(text: str) -> int:
-    """TODO CP1: implement a simple token estimator.
-
-    Example idea:
-    - Strip whitespace
-    - Return 0 for empty text
-    - Approximate tokens from character count, e.g. len(text) / 4
-    """
-
-    raise NotImplementedError
+    """Shared deterministic character estimate; not an actual model tokenizer."""
+    return (len(text.strip()) + 3) // 4
 
 
 @dataclass
 class UserProfileStore:
-    """Persistent storage for `User.md`.
-
-    TODO CP1:
-    - Map each user id to one markdown file
-    - Support read / write / edit operations
-    - Optionally expose helpers like `facts()` or `upsert_fact()`
-    """
-
     root_dir: Path
 
     def path_for(self, user_id: str) -> Path:
-        # TODO CP1: slugify or sanitize the user id before building the file path.
-        raise NotImplementedError
+        # Injective encoding also avoids case collisions on Windows.
+        if not isinstance(user_id, str) or not user_id or len(user_id.encode('utf-8')) > 100:
+            raise ValueError('User ID must contain 1–100 UTF-8 bytes')
+        if any(c in user_id for c in ('/', '\\', ':', '\x00')) or user_id in {'.', '..'}:
+            raise ValueError('Unsafe user ID')
+        path = Path(self.root_dir) / ('u-' + user_id.encode('utf-8').hex()) / 'User.md'
+        if not path.resolve().is_relative_to(Path(self.root_dir).resolve()):
+            raise ValueError('Profile path escapes root')
+        return path
 
     def read_text(self, user_id: str) -> str:
-        # TODO CP1: return file content or an empty default markdown profile.
-        raise NotImplementedError
+        path = self.path_for(user_id)
+        return path.read_text(encoding='utf-8') if path.exists() else ''
 
     def write_text(self, user_id: str, content: str) -> Path:
-        # TODO CP1: write markdown to disk and return the file path.
-        raise NotImplementedError
+        path = self.path_for(user_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding='utf-8', newline='')
+        return path
 
     def edit_text(self, user_id: str, search_text: str, replacement: str) -> bool:
-        # TODO CP1: replace one occurrence inside User.md and return whether it changed.
-        raise NotImplementedError
+        text = self.read_text(user_id)
+        if not search_text or search_text not in text:
+            return False
+        self.write_text(user_id, text.replace(search_text, replacement, 1))
+        return True
 
     def file_size(self, user_id: str) -> int:
-        # TODO CP1: return the current file size in bytes.
-        raise NotImplementedError
+        path = self.path_for(user_id)
+        return path.stat().st_size if path.exists() else 0
+
+    def facts(self, user_id: str) -> dict[str, str]:
+        return parse_facts(self.read_text(user_id))
+
+    def update_facts(self, user_id: str, updates: dict[str, str]) -> None:
+        if updates:
+            text = self.read_text(user_id)
+            facts = parse_facts(text)
+            facts.update(updates)
+            notes = [line for line in text.splitlines()
+                     if not line.startswith('- fact:') and line != '# User profile']
+            self.write_text(user_id, '# User profile\n' + serialize_facts(facts)
+                            + ('\n' + '\n'.join(notes) if notes else ''))
+
+
+def serialize_facts(facts: dict[str, str]) -> str:
+    return '\n'.join('- fact:' + json.dumps([key, value], ensure_ascii=False)
+                     for key, value in sorted(facts.items()))
+
+
+def parse_facts(text: str) -> dict[str, str]:
+    facts = {}
+    for line in text.splitlines():
+        if line.startswith('- fact:'):
+            try:
+                key, value = json.loads(line[len('- fact:'):])
+            except (ValueError, TypeError):
+                continue
+            if key in PROFILE_FIELDS and isinstance(value, str):
+                facts[key] = value
+    return facts
 
 
 def extract_profile_updates(message: str) -> dict[str, str]:
-    """TODO CP1: convert raw user text into stable profile facts.
+    """Extract first-person assertions; ignore questions, negation and hypotheses.
 
-    Field cần nhớ: xem `PROFILE_FIELDS` ở đầu file.
-
-    Không cần viết regex cho mọi cách nói. Hai hướng đều hợp lệ:
-    - đơn giản: giữ các câu khẳng định ổn định (bỏ câu hỏi) làm "ghi chú", recall bằng từ khoá
-    - có cấu trúc (bonus): tách thành field theo `PROFILE_FIELDS`
-
-    Có thể dùng helper cho sẵn trong `vi_text.py`: `normalize_text()`, `split_sentences()`,
-    `find_known_locations()`.
-
-    Pseudocode:
-    1. Tách câu, bỏ câu hỏi.
-    2. Lấy fact từ câu khẳng định; cẩn thận với đính chính ("không còn...", "giờ chuyển sang...")
-       và nhiễu ("chỉ là câu đùa", "chỉ là nơi đi họp").
-    3. Return only the facts that are confidently present in the message.
+    Later positive clauses replace older values. Rules never read expected answers.
     """
-
-    raise NotImplementedError
+    facts = {}
+    subject = r'\b(?:mình|tôi|tớ|em)\b'
+    patterns = {
+        'name': rf'(?:{subject}\s+tên(?:\s+là)?|tên\s+{subject}\s+là)\s+(.+)',
+        'location': rf'(?:{subject}\s+(?:(?:hiện(?:\s+tại)?|vẫn|đang|giờ)\s+)*(?:chuyển\s+sang\s+)?(?:sống\s+ở|ở|làm\s+việc\s+ở)|\bhiện\s+ở|\bnơi ở hiện tại là)\s+(.+)',
+        'profession': rf'(?:{subject}\s+(?:đang\s+|vẫn\s+)?làm(?:\s+nghề)?|^đang\s+làm|nghề(?:\s+nghiệp)?(?:\s+hiện\s+tại)?(?:\s+của\s+{subject})?\s+(?:(?:thì\s+)?vẫn\s+)?là|giờ\s+(?:{subject}\s+)?chuyển\s+sang)\s+(.+)',
+        'favorite_drink': r'đồ\s+uống\s+yêu\s+thích(?:\s+của\s+\w+)?\s+là\s+(.+)',
+        'favorite_food': r'món\s+ăn\s+yêu\s+thích(?:\s+của\s+\w+)?\s+là\s+(.+)',
+        'pet': rf'{subject}\s+nuôi\s+(?:một\s+)?(?:bé\s+|con\s+)?(.+)',
+        'interests': rf'{subject}\s+(?:vẫn\s+)?(?:đang\s+)?(?:thích|quan\s+tâm(?:\s+nhiều)?\s+(?:đến|tới))\s+(.+)',
+    }
+    for sentence in split_sentences(message):
+        if '?' in sentence or re.search(r'\b(?:nếu|giả sử|có thể|không biết|hỏi|nhắc lại)\b', sentence, re.I):
+            continue
+        for clause in re.split(r'[,;:]|\b(?:chứ|nhưng|và|dù|bởi vì)\b', sentence, flags=re.I):
+            clause = clause.strip(' .!"“”')
+            if re.search(r'\b(?:không|chưa|đừng|đùa|hay là|lúc đầu|trước đó)\b', clause, re.I):
+                continue
+            for key, pattern in patterns.items():
+                match = re.search(pattern, clause, re.I)
+                if not match:
+                    continue
+                value = re.split(r'\s+(?:cho|để|chứ|mỗi ngày|trong giai đoạn|vài tháng|thì|nữa|nhé|như cũ)\b',
+                                 match.group(1), maxsplit=1, flags=re.I)[0].strip(' .!"“”')
+                if key == 'location' and not re.search(rf'{subject}|\bhiện\b|\bgiờ\b', clause, re.I):
+                    continue
+                if key == 'location' and re.search(r'^(?:đây|đó|đấy|quán|công việc|hiện tại)\b|hôm nay|đi họp', value, re.I):
+                    continue
+                if key == 'profession' and re.search(r'^(?:việc|sống|ở|code|sạch|rõ|thế nào)\b', value, re.I):
+                    continue
+                if value and not re.search(r'\b(?:gì|đâu|không|thông tin|cách|kiểu|markdown)\b', value, re.I):
+                    facts[key] = normalize_text(value)
+        # Preserve a complete interest list, including commas and conjunctions.
+        interest = re.search(patterns['interests'], sentence, re.I)
+        if interest and not re.search(r'\b(?:không|đùa)\b', sentence, re.I):
+            value = interest.group(1).strip(' .!')
+            if not re.search(r'^(?:cách|kiểu|tin|các câu|so sánh)|\b(?:vì|hơn là|markdown)\b', value, re.I):
+                facts['interests'] = value
+        lower = sentence.casefold()
+        if ('trả lời' in lower or 'style' in lower) and re.search(
+                rf'{subject}\s+(?:vẫn\s+)?(?:muốn|thích)|hãy trả lời|khi bạn trả lời', sentence, re.I):
+            style = []
+            if re.search(r'ngắn|gọn', lower):
+                style.append('ngắn gọn')
+            bullets = re.search(r'\b(\d+)\s+bullet', lower)
+            if bullets:
+                style.append(bullets.group(1) + ' bullet')
+            elif 'bullet' in lower:
+                style.append('bullet')
+            if 'ví dụ' in lower:
+                style.append('có ví dụ thực tế / thực chiến')
+            if 'trade-off' in lower:
+                style.append('so sánh trade-off')
+            if style:
+                facts['response_style'] = ', '.join(style)
+    return facts
 
 
 def summarize_messages(messages: list[dict[str, str]], max_items: int = 6) -> str:
-    """TODO CP1: create a compact summary of older messages.
+    """Keep stable facts and bounded episodic notes; carry previous facts forward.
 
-    This can be heuristic text concatenation first.
-    Later, you can replace it with an LLM-based summary if desired.
+    Episodic text is deliberately lossy; the full transcript is never retained.
     """
-
-    raise NotImplementedError
+    facts, notes = {}, []
+    for message in messages:
+        content = message['content']
+        if message['role'] == 'summary':
+            facts.update(parse_facts(content))
+            notes.extend(line[8:] for line in content.splitlines() if line.startswith('- note: '))
+        elif message['role'] == 'user':
+            facts.update(extract_profile_updates(content))
+            for sentence in split_sentences(content):
+                note = normalize_text(sentence)[:140]
+                if note and note not in notes:
+                    notes.append(note)
+    notes = list(dict.fromkeys(notes))[-max_items:] if max_items > 0 else []
+    return '\n'.join(part for part in (serialize_facts(facts),
+                    '\n'.join('- note: ' + note for note in notes)) if part) or 'Lịch sử đã được nén.'
 
 
 @dataclass
 class CompactMemoryManager:
-    """TODO CP1: implement compact memory for long threads.
-
-    Goal:
-    - Keep recent messages in full
-    - When the thread grows too large, move older content into a summary
-    - Track how many compactions happened for benchmarking
-    """
-
     threshold_tokens: int
     keep_messages: int
     state: dict[str, dict[str, object]] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        if self.threshold_tokens <= 0 or self.keep_messages < 1:
+            raise ValueError('threshold_tokens and keep_messages must be positive')
+
     def append(self, thread_id: str, role: str, content: str) -> None:
-        # TODO CP1:
-        # 1. create thread state if missing
-        # 2. append the new message
-        # 3. trigger compaction if needed
-        raise NotImplementedError
+        ctx = self.state.setdefault(thread_id, {'messages': [], 'summary': '', 'compactions': 0})
+        ctx['messages'].append({'role': role, 'content': content})
+        load = estimate_tokens(ctx['summary']) + sum(estimate_tokens(m['content']) for m in ctx['messages'])
+        if load > self.threshold_tokens and len(ctx['messages']) > self.keep_messages:
+            older = ctx['messages'][:-self.keep_messages]
+            ctx['summary'] = summarize_messages([
+                {'role': 'summary', 'content': ctx['summary']}, *older])
+            ctx['messages'] = ctx['messages'][-self.keep_messages:]
+            ctx['compactions'] += 1
 
     def context(self, thread_id: str) -> dict[str, object]:
-        # TODO CP1: return per-thread state with keys like messages, summary, compactions.
-        raise NotImplementedError
+        ctx = self.state.get(thread_id, {'messages': [], 'summary': '', 'compactions': 0})
+        return {**ctx, 'messages': [dict(message) for message in ctx['messages']]}
 
     def compaction_count(self, thread_id: str) -> int:
-        # TODO CP1: return number of compactions for this thread.
-        raise NotImplementedError
+        return self.state.get(thread_id, {}).get('compactions', 0)
+
+
+def offline_response(facts: dict[str, str], message: str) -> str:
+    """Answer requested profile fields using only available memory."""
+    text = normalize_text(message).casefold()
+    query = '?' in text or any(x in text for x in ('nhắc lại', 'tóm tắt', 'nhớ lại', 'mình là ai'))
+    if not query:
+        return 'Tôi đã ghi nhận thông tin bạn chia sẻ.'
+    requested = []
+    hints = {
+        'name': ('tên', 'là ai'), 'location': ('ở đâu', 'nơi ở', 'đang ở', 'đang sống', 'còn ở', 'có sống'),
+        'profession': ('nghề', 'làm gì'), 'response_style': ('style', 'trả lời'),
+        'interests': ('quan tâm', 'kỹ thuật'), 'favorite_drink': ('đồ uống', 'uống'),
+        'favorite_food': ('món ăn',), 'pet': ('nuôi', 'thú cưng'),
+    }
+    for key, keywords in hints.items():
+        if any(keyword in text for keyword in keywords):
+            requested.append(key)
+    if 'tóm tắt' in text or 'là ai' in text:
+        requested = list(PROFILE_FIELDS)
+    known = [f'{PROFILE_FIELDS[key]}: {facts[key]}' for key in requested if key in facts]
+    return '; '.join(known) + '.' if known else 'Tôi chưa có thông tin để trả lời câu hỏi này.'
