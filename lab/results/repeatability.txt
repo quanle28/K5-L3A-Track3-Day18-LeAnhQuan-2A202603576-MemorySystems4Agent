@@ -1,0 +1,2 @@
+Two independent benchmark runs: byte-identical output.
+SHA-256: bcbe3195a684f82adc277617473fd42d1ebc617000f035b0eeb481afa2393f6d

@@ -1,0 +1,75 @@
+{
+  "execution_date_local": "2026-12-02",
+  "timezone": "Asia/Bangkok",
+  "python": "3.13.0 (tags/v3.13.0:60403a5, Oct  7 2024, 09:38:07) [MSC v.1941 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.22631-SP0",
+  "base_commit": "fab9df1fdb1654067011e421e7fe56078792d5dc",
+  "revision_note": "Tested source files are committed at tested_code_commit. The subsequent evidence commit only adds reports and logs.",
+  "source_sha256": {
+    "lab/src/memory_store.py": "c3354b0edc368edea001f446d1b5cccb72d50055aca63ec32c2d7f19e7af9eff",
+    "lab/src/agent_baseline.py": "6347f23b361ffbacb27c494104d112b861b93f8f3d7d7d5226fcbd57858cbd98",
+    "lab/src/agent_advanced.py": "633a7028d32ff8d0ccc21743439cc9d8da99118c7b3982fbed9ba343ece4963b",
+    "lab/src/benchmark.py": "326c8d260e9ba7fdbca9eb57fd1fdefc3611ad55044c7d230d9c93cdf4d341b9",
+    "lab/tests/student/test_agents.py": "18e72cdc754affc145d8bcf19989a27142c6b68f176637e552ed47fcfc145de1"
+  },
+  "commands": [
+    {
+      "log": "frozen.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/tools/check_frozen.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "pytest-core.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/tools/test_lab.py",
+        "lab/tests/autograder",
+        "-q",
+        "--basetemp=.venv/verify-core-push"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "pytest-student.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/tools/test_lab.py",
+        "lab/tests/student",
+        "-q",
+        "--basetemp=.venv/verify-student-push"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "pytest-all.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/tools/test_lab.py",
+        "-q",
+        "--basetemp=.venv/verify-all-push"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "benchmark.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/src/benchmark.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "benchmark-repeat.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/src/benchmark.py"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "benchmark_repeat_identical": true,
+  "tested_code_commit": "5150965ea4e69f8bda08a2ad8e8f96aedfeb2fca"
+}
