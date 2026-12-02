@@ -1,0 +1,13 @@
+B1 confidence controls: heuristic scores, not calibrated probabilities
+| Case | Threshold | Accepted fields | Fresh-thread location recall | Profile bytes |
+| --- | --- | --- | --- | --- |
+| tentative / strict | 0.7 | none | 0.0 | 0 |
+| tentative / permissive | 0.4 | location | 1.0 | 45 |
+| direct / strict | 0.7 | location | 1.0 | 45 |
+
+B2 decay controls: per-user turns; half-life=2; cutoff=.3; protected=name
+| Case | Early location recall (turn 2) | Late location recall (turn 5) | Identity recall | Expired fields |
+| --- | --- | --- | --- | --- |
+| disabled | 1.0 | 1.0 | 1.0 | none |
+| idle / enabled | 1.0 | 0.0 | 1.0 | location |
+| reconfirmed / enabled | 1.0 | 1.0 | 1.0 | none |

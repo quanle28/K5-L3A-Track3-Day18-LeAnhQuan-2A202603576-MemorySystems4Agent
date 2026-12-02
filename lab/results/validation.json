@@ -3,14 +3,15 @@
   "timezone": "Asia/Bangkok",
   "python": "3.13.0 (tags/v3.13.0:60403a5, Oct  7 2024, 09:38:07) [MSC v.1941 64 bit (AMD64)]",
   "platform": "Windows-11-10.0.22631-SP0",
-  "base_commit": "fab9df1fdb1654067011e421e7fe56078792d5dc",
-  "revision_note": "Tested source files are committed at tested_code_commit. The subsequent evidence commit only adds reports and logs.",
+  "base_commit": "a17a06f28266274766e43445184dca61d854f90f",
+  "revision_note": "Core and bonus source files are committed at tested_code_commit. The subsequent evidence commit only updates reports and execution logs.",
   "source_sha256": {
-    "lab/src/memory_store.py": "c3354b0edc368edea001f446d1b5cccb72d50055aca63ec32c2d7f19e7af9eff",
+    "lab/src/memory_store.py": "29191cde7b48d05ac0d2c5d620003058ff2719dc470a3508dda79d947b43a081",
     "lab/src/agent_baseline.py": "6347f23b361ffbacb27c494104d112b861b93f8f3d7d7d5226fcbd57858cbd98",
-    "lab/src/agent_advanced.py": "633a7028d32ff8d0ccc21743439cc9d8da99118c7b3982fbed9ba343ece4963b",
-    "lab/src/benchmark.py": "326c8d260e9ba7fdbca9eb57fd1fdefc3611ad55044c7d230d9c93cdf4d341b9",
-    "lab/tests/student/test_agents.py": "18e72cdc754affc145d8bcf19989a27142c6b68f176637e552ed47fcfc145de1"
+    "lab/src/agent_advanced.py": "fb85f568aaca0d2c9ebfdf89a4adaa9b8997665997b5af2c27ca01be7d892a7d",
+    "lab/src/benchmark.py": "d97184add9c374ad60d8aee1b9b2576a06a21fe4222923a48822eb99de570a9f",
+    "lab/tests/student/test_agents.py": "18e72cdc754affc145d8bcf19989a27142c6b68f176637e552ed47fcfc145de1",
+    "lab/tests/student/test_bonus.py": "57fb158e3e813d89049d23350b54696c22f0b4de5aea0396dc3d989668fb12eb"
   },
   "commands": [
     {
@@ -28,7 +29,7 @@
         "lab/tools/test_lab.py",
         "lab/tests/autograder",
         "-q",
-        "--basetemp=.venv/verify-core-push"
+        "--basetemp=.venv/bonus-core-final"
       ],
       "exit_code": 0
     },
@@ -39,7 +40,19 @@
         "lab/tools/test_lab.py",
         "lab/tests/student",
         "-q",
-        "--basetemp=.venv/verify-student-push"
+        "--basetemp=.venv/bonus-student-final"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "pytest-bonus.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/tools/test_lab.py",
+        "lab/tests/student/test_bonus.py",
+        "-q",
+        "-s",
+        "--basetemp=.venv/bonus-evidence-final"
       ],
       "exit_code": 0
     },
@@ -49,7 +62,7 @@
         "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
         "lab/tools/test_lab.py",
         "-q",
-        "--basetemp=.venv/verify-all-push"
+        "--basetemp=.venv/bonus-all-final"
       ],
       "exit_code": 0
     },
@@ -68,8 +81,32 @@
         "lab/src/benchmark.py"
       ],
       "exit_code": 0
+    },
+    {
+      "log": "bonus.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/src/benchmark.py",
+        "--bonus"
+      ],
+      "exit_code": 0
+    },
+    {
+      "log": "bonus-repeat.txt",
+      "command": [
+        "D:\\K5-L3A-Track3-Day18-LeAnhQuan-2A202603576-MemorySystems4Agent\\.venv\\Scripts\\python.exe",
+        "lab/src/benchmark.py",
+        "--bonus"
+      ],
+      "exit_code": 0
     }
   ],
   "benchmark_repeat_identical": true,
-  "tested_code_commit": "5150965ea4e69f8bda08a2ad8e8f96aedfeb2fca"
+  "bonus_repeat_identical": true,
+  "bonus_claims": {
+    "B1_confidence": "implemented and controlled",
+    "B2_decay": "implemented and controlled",
+    "B3_live": "not implemented; no real provider calls or live evidence"
+  },
+  "tested_code_commit": "88435a7f67f3707fcea69a045a126efdb44583da"
 }

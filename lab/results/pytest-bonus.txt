@@ -1,0 +1,7 @@
+B1 tentative=.45: threshold=.7 rejects; threshold=.4 persists and recalls.
+B1 direct=.95: threshold=.7 accepts; recall survives restart.
+.........B2 half-life=2, cutoff=.3: location present at turn 2, expired at turn 5; name protected.
+.B2 same elapsed turns: reconfirmed fact survives, idle fact expires; persisted policy continues after restart.
+.B2 default disabled keeps fact; activity of user a does not age user b.
+..........
+21 passed in 0.60s

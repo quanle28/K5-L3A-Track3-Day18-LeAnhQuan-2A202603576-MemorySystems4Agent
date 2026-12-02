@@ -1,2 +1,4 @@
-Two independent benchmark runs: byte-identical output.
+Two independent core benchmark runs: byte-identical output.
 SHA-256: bcbe3195a684f82adc277617473fd42d1ebc617000f035b0eeb481afa2393f6d
+Two independent bonus experiment runs: byte-identical output.
+Bonus SHA-256: 9e47176ebcde21a85b8a3c3efb448c9c1aa802f297a140774ae5a0ed21d0e477
